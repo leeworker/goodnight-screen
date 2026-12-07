@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    width: 320px;
+    margin: 0;
+    padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #faf9f7;
+    color: #2b2b2b;
+  }
+  .title { font-size: 15px; font-weight: 600; margin-bottom: 14px; }
+  .metric { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; }
+  .metric .k { font-size: 12px; color: #8a8580; }
+  .metric .v { font-size: 12px; color: #4a4a4a; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; border-radius: 3px; background: #eae6e0; margin-top: 6px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: #ffb74d; transition: width .3s; }
+  .bar.time > i { background: #7fb3d5; }
+  .stars { margin-top: 14px; font-size: 12px; color: #8a8580; }
+  .tag { margin-top: 14px; padding: 12px; border-radius: 10px; background: #fff; border: 1px solid #eee8e0; }
+  .tag-q { font-size: 13px; margin-bottom: 10px; }
+  .tag-btns { display: flex; gap: 6px; }
+  .tag-btns button {
+    flex: 1; padding: 8px 0; font-size: 12px; border-radius: 7px; cursor: pointer;
+    border: 1px solid #e2ddd5; background: #fff; color: #4a4a4a;
+  }
+  .tag-btns button:hover { background: #fdf6ec; border-color: #ffb74d; }
+  .actions { display: flex; gap: 8px; margin-top: 14px; }
+  .actions button {
+    flex: 1; padding: 9px 0; font-size: 12px; border-radius: 7px; cursor: pointer;
+    border: 1px solid #e2ddd5; background: #fff; color: #4a4a4a;
+  }
+  .actions button:hover { background: #f5f2ed; }
+  .diag {
+    margin-top: 10px; padding: 10px; border-radius: 8px; background: #f5f2ed;
+    font-size: 11px; line-height: 1.75; color: #5a5550;
+    white-space: pre-wrap; word-break: break-all; max-height: 190px; overflow: auto;
+  }
+  .foot { margin-top: 14px; text-align: center; }
+  .foot a { font-size: 12px; color: #9a948c; text-decoration: none; }
+  .foot a:hover { color: #2b2b2b; }
+  .toast { font-size: 12px; color: #4caf50; text-align: center; height: 16px; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="title">动画片守卫</div>
+
+  <div class="metric">
+    <span class="k">集数</span>
+    <span class="v" id="epsText">—</span>
+  </div>
+  <div class="bar"><i id="epsBar"></i></div>
+
+  <div class="metric">
+    <span class="k">时长</span>
+    <span class="v" id="timeText">—</span>
+  </div>
+  <div class="bar time"><i id="timeBar"></i></div>
+
+  <div class="stars" id="stars">星星 —</div>
+
+  <div class="tag" id="tagBox" hidden>
+    <div class="tag-q">刚才关掉的时候，他什么反应？</div>
+    <div class="tag-btns">
+      <button data-v="self">自己关的</button>
+      <button data-v="fine">没事</button>
+      <button data-v="cried">哭了</button>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="extend">再放宽一点</button>
+    <button id="reset">重置今天</button>
+  </div>
+  <div class="actions">
+    <button id="diag">检查当前页面</button>
+  </div>
+  <div class="diag" id="diagBox" hidden></div>
+  <div class="toast" id="toast"></div>
+  <div class="foot"><a href="#" id="opts">设置</a></div>
+
+  <script src="popup.js?v=5"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "动画片守卫",
+  "version": "1.0.0",
+  "description": "按集数播放，播完由设备自己宣布结束，孩子自己按下关闭键换星星。",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "*://*.bilibili.com/*",
+    "*://*.youtube.com/*",
+    "*://*.youtube-nocookie.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.bilibili.com/*",
+        "*://*.youtube.com/*",
+        "*://*.youtube-nocookie.com/*"
+      ],
+      "js": [
+        "content/adapter.js",
+        "content/overlay.js"
+      ],
+      "css": [
+        "content/overlay.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "action": {
+    "default_title": "动画片守卫",
+    "default_popup": "popup.html"
+  },
+  "options_page": "options.html"
+}

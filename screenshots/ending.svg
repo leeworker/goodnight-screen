@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675">
+  <rect width="1200" height="675" fill="#0b0b10"/>
+
+  <g transform="translate(340, 40) scale(2)">
+    <ellipse cx="130" cy="143" rx="104" ry="6" fill="#ffffff" opacity="0.10"/>
+    <ellipse cx="35" cy="58" rx="4.5" ry="14" fill="#fbf9f5"/>
+    <ellipse cx="49" cy="58" rx="4.5" ry="14" fill="#fbf9f5"/>
+    <ellipse cx="35" cy="58" rx="2" ry="9" fill="#f6d5d5"/>
+    <ellipse cx="49" cy="58" rx="2" ry="9" fill="#f6d5d5"/>
+    <ellipse cx="42" cy="112" rx="17" ry="16" fill="#fbf9f5"/>
+    <circle cx="42" cy="84" r="15" fill="#fbf9f5"/>
+    <circle cx="36.5" cy="82" r="2.6" fill="#4a3421"/>
+    <circle cx="47.5" cy="82" r="2.6" fill="#4a3421"/>
+    <circle cx="42" cy="88" r="2.2" fill="#f08a8a"/>
+    <circle cx="30" cy="89" r="4" fill="#f6b0b0" opacity="0.55"/>
+
+    <circle cx="104" cy="38" r="13" fill="#d9a86c"/>
+    <circle cx="156" cy="38" r="13" fill="#d9a86c"/>
+    <circle cx="104" cy="38" r="6.5" fill="#f2cfa6"/>
+    <circle cx="156" cy="38" r="6.5" fill="#f2cfa6"/>
+    <ellipse cx="112" cy="134" rx="13" ry="8" fill="#c99a5f"/>
+    <ellipse cx="148" cy="134" rx="13" ry="8" fill="#c99a5f"/>
+    <ellipse cx="130" cy="106" rx="36" ry="30" fill="#d9a86c"/>
+    <path d="M96 100 Q84 88 80 78" stroke="#d9a86c" stroke-width="9" fill="none" stroke-linecap="round"/>
+    <path d="M164 100 Q176 88 180 78" stroke="#d9a86c" stroke-width="9" fill="none" stroke-linecap="round"/>
+    <circle cx="130" cy="66" r="34" fill="#e8b877"/>
+    <circle cx="117" cy="62" r="5.5" fill="#4a3421"/>
+    <circle cx="143" cy="62" r="5.5" fill="#4a3421"/>
+    <circle cx="118.8" cy="60" r="1.9" fill="#ffffff"/>
+    <circle cx="144.8" cy="60" r="1.9" fill="#ffffff"/>
+    <ellipse cx="130" cy="76" rx="7" ry="5" fill="#4a3421"/>
+    <path d="M122 83 Q130 90 138 83" stroke="#4a3421" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <circle cx="104" cy="76" r="6" fill="#f2a3a3" opacity="0.5"/>
+    <circle cx="156" cy="76" r="6" fill="#f2a3a3" opacity="0.5"/>
+
+    <path d="M206 106 L196 98 L198 110 Z" fill="#74b873"/>
+    <ellipse cx="218" cy="104" rx="14" ry="11" fill="#8bc98a"/>
+    <ellipse cx="213" cy="102" rx="7" ry="9" fill="#74b873"/>
+    <circle cx="227" cy="88" r="10" fill="#a8d9a6"/>
+    <circle cx="230.5" cy="86" r="2.4" fill="#2f4a2f"/>
+    <path d="M236 87 L243 89 L236 91 Z" fill="#ffb74d"/>
+    <line x1="216" y1="114" x2="216" y2="120" stroke="#ffb74d" stroke-width="2" stroke-linecap="round"/>
+    <line x1="221" y1="114" x2="221" y2="120" stroke="#ffb74d" stroke-width="2" stroke-linecap="round"/>
+  </g>
+
+  <text x="600" y="430" text-anchor="middle" fill="#ffffff" font-size="52" font-weight="500"
+        font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif" letter-spacing="2">今天的动画片看完啦</text>
+  <text x="600" y="478" text-anchor="middle" fill="#ffffff" opacity="0.7" font-size="26"
+        font-family="PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif">按一下星星，自己关掉</text>
+
+  <g transform="translate(540, 505) scale(1.0)">
+    <path d="M60 14 L70.8 45.1 L103.7 45.8 L77.5 65.7 L87 97.2 L60 78.4 L33 97.2 L42.5 65.7 L16.3 45.8 L49.2 45.1 Z"
+          fill="#ffd54f" stroke="#f9a825" stroke-width="2.5" stroke-linejoin="round"/>
+    <circle cx="50" cy="52" r="4" fill="#5d4037"/>
+    <circle cx="70" cy="52" r="4" fill="#5d4037"/>
+    <path d="M52 63 Q60 71 68 63" stroke="#5d4037" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <circle cx="41" cy="62" r="5" fill="#ffab91" opacity="0.75"/>
+    <circle cx="79" cy="62" r="5" fill="#ffab91" opacity="0.75"/>
+  </g>
+</svg>

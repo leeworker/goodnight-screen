@@ -1,0 +1,321 @@
+#cg-root {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+#cg-root .cg-backdrop {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: #08080c;
+  opacity: 0;
+  transition: opacity 1.1s ease;
+}
+
+#cg-root.cg-in .cg-backdrop {
+  opacity: 0.94;
+}
+
+#cg-root.cg-black .cg-backdrop {
+  opacity: 1;
+}
+
+#cg-root .cg-card {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  color: #ffffff;
+  padding: 20px 40px;
+  opacity: 0;
+  transform: translateY(14px) scale(0.96);
+  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+#cg-root.cg-in .cg-card {
+  opacity: 1;
+  transform: none;
+}
+
+/* 告别之后慢慢淡出，最后只剩纯黑 */
+#cg-root.cg-faded .cg-card {
+  opacity: 0;
+  transform: none;
+  transition: opacity 1.4s ease;
+}
+
+#cg-root .cg-char {
+  animation: cg-float 3s ease-in-out infinite;
+}
+
+@keyframes cg-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+/* 按下星星的瞬间，三只动物一起蹦一下 */
+#cg-root .cg-card.cg-happy .cg-char {
+  animation: cg-jump 0.75s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+@keyframes cg-jump {
+  0% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-22px) scale(1.07); }
+  55% { transform: translateY(0) scale(0.96); }
+  75% { transform: translateY(-8px) scale(1.02); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+#cg-root .cg-title {
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  line-height: 1.35;
+  margin-top: 4px;
+}
+
+#cg-root .cg-sub {
+  font-size: 19px;
+  margin-top: 12px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+#cg-root .cg-hint {
+  font-size: 14px;
+  margin-top: 14px;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+/* 按钮就是那颗星星本身，没有圆形底，避免黄色压在橙色上发闷 */
+#cg-root .cg-btn {
+  margin-top: 18px;
+  width: 170px;
+  height: 170px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  animation: cg-bob 1.9s ease-in-out infinite;
+}
+
+#cg-root .cg-btn svg {
+  width: 146px;
+  height: 146px;
+  filter: drop-shadow(0 0 20px rgba(255, 213, 79, 0.5));
+  transition: transform 0.16s ease;
+}
+
+#cg-root .cg-btn:hover svg {
+  transform: scale(1.06);
+}
+
+#cg-root .cg-btn:active svg {
+  transform: scale(0.93);
+}
+
+#cg-root .cg-btn[hidden] {
+  display: none;
+}
+
+#cg-root .cg-btn-star {
+  display: inline-flex;
+  line-height: 0;
+}
+
+@keyframes cg-bob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-7px) scale(1.03); }
+}
+
+#cg-root .cg-fly {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  font-size: 24px;
+  pointer-events: none;
+  animation: cg-fly 1.2s ease-out forwards;
+}
+
+@keyframes cg-fly {
+  0% { transform: translate(0, 0) scale(1); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(0.35); opacity: 0; }
+}
+
+/* ---- 告别场景 ---------------------------------------------------------- */
+#cg-root .cg-bye-scene {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+#cg-root .cg-bye {
+  font-size: 28px;
+  letter-spacing: 5px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* 小熊挥手的胳膊，绕肩膀转 */
+#cg-root .cg-wave-arm {
+  transform-box: fill-box;
+  transform-origin: 20% 88%;
+  animation: cg-wave 0.9s ease-in-out infinite;
+}
+
+@keyframes cg-wave {
+  0%, 100% { transform: rotate(-12deg); }
+  50% { transform: rotate(14deg); }
+}
+
+#cg-root .cg-sand {
+  position: absolute;
+  right: 30px;
+  bottom: 92px;
+  font-size: 26px;
+  animation: cg-sand 2.4s ease-in-out infinite;
+}
+
+#cg-root .cg-sand[hidden] {
+  display: none;
+}
+
+@keyframes cg-sand {
+  0%, 100% { opacity: 0.35; transform: translateY(0); }
+  50% { opacity: 0.8; transform: translateY(-3px); }
+}
+
+/* ---- 家长验证层 -------------------------------------------------------- */
+#cg-root .cg-lock {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.78);
+}
+
+#cg-root .cg-lock[hidden] {
+  display: none;
+}
+
+#cg-root .cg-lock-box {
+  width: 300px;
+  padding: 22px;
+  border-radius: 14px;
+  background: #1c1c22;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: center;
+  color: #ffffff;
+}
+
+#cg-root .cg-lock-title {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.5);
+  letter-spacing: 2px;
+}
+
+#cg-root .cg-lock-q {
+  font-size: 15px;
+  margin-top: 12px;
+  line-height: 1.6;
+}
+
+#cg-root .cg-lock-input {
+  width: 100%;
+  margin-top: 14px;
+  padding: 11px 12px;
+  font-size: 16px;
+  text-align: center;
+  letter-spacing: 3px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  outline: none;
+  box-sizing: border-box;
+}
+
+#cg-root .cg-lock-input:focus {
+  border-color: #ffb74d;
+}
+
+#cg-root .cg-lock-err {
+  height: 18px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #ff8a80;
+}
+
+#cg-root .cg-lock-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+#cg-root .cg-lock-actions button {
+  flex: 1;
+  padding: 10px 0;
+  font-size: 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+#cg-root .cg-lock-actions .cg-lock-ok {
+  background: #ffb74d;
+  border-color: #ffb74d;
+  color: #3d2b0a;
+  font-weight: 500;
+}
+
+/* 家长入口：右下角，必须长按 3 秒，孩子误触基本碰不到 */
+#cg-root .cg-parent-zone {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 72px;
+  height: 72px;
+  z-index: 2;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 黑屏之后给家长留一个几乎看不见的锚点，否则他不知道该长按哪里 */
+#cg-root.cg-black .cg-parent-zone::after {
+  content: "";
+  position: absolute;
+  right: 26px;
+  bottom: 26px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #cg-root .cg-char,
+  #cg-root .cg-btn,
+  #cg-root .cg-sand,
+  #cg-root .cg-wave-arm,
+  #cg-root .cg-card.cg-happy .cg-char {
+    animation: none;
+  }
+}

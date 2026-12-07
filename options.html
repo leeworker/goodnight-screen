@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>动画片守卫 · 设置</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 40px 24px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #faf9f7;
+    color: #2b2b2b;
+  }
+  .wrap { max-width: 620px; margin: 0 auto; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 6px; }
+  .lead { font-size: 13px; color: #8a8580; margin: 0 0 28px; line-height: 1.7; }
+  .card { background: #fff; border: 1px solid #eee8e0; border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+  .row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #f4f0ea; }
+  .row:last-child { border-bottom: none; }
+  .row .label { font-size: 13px; }
+  .row .desc { font-size: 12px; color: #9a948c; margin-top: 3px; }
+  input[type="number"], input[type="text"] {
+    padding: 7px 10px; font-size: 13px;
+    border: 1px solid #e2ddd5; border-radius: 7px; background: #fff; color: #2b2b2b;
+  }
+  input[type="number"] { width: 80px; text-align: center; }
+  #childName { width: 150px; text-align: center; }
+  #unlockPin { width: 120px; text-align: center; letter-spacing: 2px; }
+  input[type="checkbox"] { width: 17px; height: 17px; accent-color: #ffb74d; }
+  select {
+    padding: 7px 10px; font-size: 13px; border: 1px solid #e2ddd5;
+    border-radius: 7px; background: #fff; color: #2b2b2b;
+  }
+  .stack { display: flex; flex-direction: column; gap: 6px; width: 170px; }
+  .stack input {
+    width: 100%; padding: 7px 10px; font-size: 13px;
+    border: 1px solid #e2ddd5; border-radius: 7px; background: #fff; color: #2b2b2b;
+  }
+  .btn {
+    margin-top: 16px; padding: 9px 22px; font-size: 13px; border-radius: 8px; cursor: pointer;
+    border: none; background: #ffb74d; color: #3d2b0a; font-weight: 500;
+  }
+  .btn:hover { background: #ffa726; }
+  .btn.ghost { background: #fff; border: 1px solid #e2ddd5; color: #4a4a4a; font-weight: 400; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; }
+  .log { font-size: 12px; color: #6b6660; max-height: 320px; overflow: auto; }
+  .log div { padding: 6px 0; border-bottom: 1px solid #f7f4ef; display: flex; gap: 10px; }
+  .log .t { color: #b0aaa2; flex: 0 0 92px; font-variant-numeric: tabular-nums; }
+  .tip { font-size: 12px; color: #9a948c; line-height: 1.8; margin-top: 10px; }
+  .toast { font-size: 12px; color: #4caf50; height: 16px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>动画片守卫</h1>
+  <p class="lead">按集数播放。一集播完，由屏幕自己宣布结束，孩子按下按钮才算真正关掉。<br>这里只放家长需要动的东西——孩子的界面里没有文字、没有设置、没有倒计时。</p>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <div class="label">每天最多看几集</div>
+        <div class="desc">设 0 表示不限集数，只按时长卡。</div>
+      </div>
+      <input type="number" id="maxEpisodes" min="0" max="20" step="1">
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">每天最多看几分钟</div>
+        <div class="desc">设 0 表示不限时长。两个都设了就哪个先到算哪个。</div>
+      </div>
+      <input type="number" id="maxMinutes" min="0" max="180" step="1">
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">多长才算一集（秒）</div>
+        <div class="desc">短于这个时长的不计数，用来滤掉广告和短视频。测流程时设 10 秒，正式用建议 90。</div>
+      </div>
+      <input type="number" id="minsec" min="10" max="3600" step="10">
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">语音播报</div>
+        <div class="desc">收尾时念给孩子听。孩子不识字，这比文字重要。</div>
+      </div>
+      <input type="checkbox" id="voice">
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">孩子的称呼</div>
+        <div class="desc">语音里会这样叫他。填完整的，比如「舟舟小朋友」；留空就用「小朋友」。</div>
+      </div>
+      <input type="text" id="childName" maxlength="12" placeholder="小朋友">
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">解锁验证方式</div>
+        <div class="desc">页面上长按 3 秒后要过的这道关。两项都留空则长按直接解锁。</div>
+      </div>
+      <select id="unlockMode">
+        <option value="pin">数字密码</option>
+        <option value="question">回答问题</option>
+      </select>
+    </div>
+    <div class="row" id="pinRow">
+      <div>
+        <div class="label">家长密码</div>
+        <div class="desc">4-8 位数字。设了之后，孩子自己解不开。</div>
+      </div>
+      <input type="text" id="unlockPin" inputmode="numeric" maxlength="8" placeholder="未设置">
+    </div>
+    <div class="row" id="questionRow" hidden>
+      <div>
+        <div class="label">问题与答案</div>
+        <div class="desc">问题会显示在验证框上，答案比对时忽略首尾空格。</div>
+      </div>
+      <div class="stack">
+        <input type="text" id="unlockQuestion" placeholder="问题，如：妈妈生日">
+        <input type="text" id="unlockAnswer" placeholder="答案">
+      </div>
+    </div>
+    <button class="btn" id="save">保存</button>
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <div class="card">
+    <h2>最近记录</h2>
+    <div class="log" id="log">加载中…</div>
+    <div class="tip">关掉之后去工具栏点一下图标，可以一键打标「自己关的 / 没事 / 哭了」。攒两周再看，才看得出到底有没有用。</div>
+  </div>
+</div>
+<script src="options.js?v=5"></script>
+</body>
+</html>
