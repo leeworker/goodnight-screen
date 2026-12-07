@@ -48,7 +48,7 @@ function pct(used, limit) {
 
 // 结构对不上时给一句人话，而不是让脚本抛异常
 (function checkDom() {
-  const need = ['epsText', 'epsBar', 'timeText', 'timeBar', 'stars', 'night', 'tagBox'];
+  const need = ['epsText', 'epsBar', 'timeText', 'timeBar', 'stars', 'waiting', 'night', 'tagBox'];
   const missing = need.filter((id) => !$(id));
   if (!missing.length) return true;
   document.body.innerHTML =
@@ -112,6 +112,19 @@ function paint() {
     const he = typeof st.nightEndHour === 'number' ? st.nightEndHour : 6;
     const span = two(hs) + ':00–' + two(he) + ':00';
     setText('night', '夜间拦截 ' + span + (st.nightBlocked ? ' · 现在生效中' : ''));
+  }
+
+  // 紧急暂停倒计时（页面那边算的剩余秒数）
+  const emergNote = $('emergNote');
+  const emergText = $('emergNoteText');
+  const emergLeft = lastLive && lastLive.ok ? Math.max(0, Math.round(Number(lastLive.emergencyLeft) || 0)) : 0;
+  if (emergNote) emergNote.hidden = emergLeft <= 0;
+  if (emergText && emergLeft > 0) emergText.textContent = '紧急暂停将在 ' + emergLeft + ' 秒后生效';
+
+  // 配额到点但还在等这一集播完：这句话能解释“为什么时间到了还没停”
+  const waiting = $('waiting');
+  if (waiting) {
+    waiting.hidden = !(lastLive && lastLive.ok && lastLive.waitingForEnd === true);
   }
 
   const tag = $('tagBox');
@@ -212,6 +225,52 @@ on('reset', 'click', async () => {
   lastLive = null;
   toast('今天的计数清零了');
   refresh();
+});
+
+// ---- 紧急暂停 ------------------------------------------------------------
+async function activeTabId() {
+  if (liveTabId !== null) return liveTabId;
+  try {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs && tabs[0];
+    return tab && typeof tab.id === 'number' ? tab.id : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function armEmergency(seconds) {
+  const tabId = await activeTabId();
+  if (tabId === null) {
+    toast('拿不到当前标签页');
+    return;
+  }
+  try {
+    const r = await chrome.tabs.sendMessage(tabId, { type: 'EMERGENCY', seconds });
+    if (r && r.ok) {
+      if (liveTabId === null) liveTabId = tabId;
+      toast(seconds + ' 秒后强制暂停');
+      pollLive();
+    } else {
+      toast('页面没有响应，先按 F5 刷新');
+    }
+  } catch (_) {
+    toast('这个页面没注入守卫，先按 F5 刷新');
+  }
+}
+
+on('emerg30', 'click', () => armEmergency(30));
+on('emerg60', 'click', () => armEmergency(60));
+
+on('emergCancel', 'click', async () => {
+  const tabId = await activeTabId();
+  if (tabId === null) return;
+  try {
+    await chrome.tabs.sendMessage(tabId, { type: 'EMERGENCY_CANCEL' });
+  } catch (_) {}
+  lastLive = null;
+  toast('已取消紧急暂停');
+  pollLive();
 });
 
 on('opts', 'click', (e) => {

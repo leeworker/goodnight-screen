@@ -22,6 +22,7 @@ class FakeVideo {
     this.duration = duration;
     this.currentTime = 0;
     this.paused = true;
+    this.muted = false;
     this.ended = false;
     this.listeners = {};
   }
@@ -72,25 +73,27 @@ let cfg = { episodes: 5, seconds: null };
 const front = { episodes: 0, seconds: 0 };
 let doneCount = 0;
 let endedEmits = 0;
+let blockedReasons = [];
 let contentListener = null;
 
 function status() {
   const epsOver = cfg.episodes !== null && front.episodes >= cfg.episodes;
   const secOver = cfg.seconds !== null && front.seconds >= cfg.seconds;
   const over = epsOver || secOver;
+  const emerg = cfg.blocked === true;
   return {
     episodeLimit: cfg.episodes,
     secondLimit: cfg.seconds,
     episodesWatched: front.episodes,
     secondsWatched: front.seconds,
     over,
-    blocked: over,
-    blockReason: over ? 'quota' : null,
+    blocked: over || emerg,
+    blockReason: emerg ? 'emergency' : (over ? 'quota' : null),
     minEpisodeSec: 10,
     voiceEnabled: false,
     childName: '小朋友',
     endSceneMinutes: 5,
-    waitEpisodeEnd: cfg.waitEpisodeEnd !== false,
+    waitEpisodeEnd: cfg.waitEpisodeEnd === true,
     nightBlockEnabled: false,
     nightStartHour: 23,
     nightEndHour: 6,
@@ -107,8 +110,11 @@ global.chrome = {
         return cb(status());
       }
       if (msg.type === 'EPISODE_DONE') {
-        doneCount++;
-        if (cfg.episodes === null || front.episodes < cfg.episodes) front.episodes += 1;
+        // count=false 表示被配额切断，不计集数
+        if (msg.count !== false) {
+          doneCount++;
+          if (cfg.episodes === null || front.episodes < cfg.episodes) front.episodes += 1;
+        }
         return cb(status());
       }
       cb({ ok: true });
@@ -142,6 +148,7 @@ function loadAdapter() {
   require(adapterPath);
   // 收尾事件：确认“只记了一集”不是“每集都弹了收尾层”
   window.addEventListener('cg:episode-ended', () => { endedEmits++; });
+    window.addEventListener('cg:blocked', (e) => { blockedReasons.push(e.detail && e.detail.blockReason); });
 }
 
 // ---- 小工具 --------------------------------------------------------------
@@ -174,10 +181,12 @@ async function start(conf, duration) {
   front.seconds = 0;
   doneCount = 0;
   endedEmits = 0;
+  blockedReasons = [];
   cfg = {
     episodes: conf.episodes === undefined ? 5 : conf.episodes,
     seconds: conf.seconds === undefined ? null : conf.seconds,
-    waitEpisodeEnd: conf.waitEpisodeEnd !== false,
+    waitEpisodeEnd: conf.waitEpisodeEnd === true,
+    blocked: conf.blocked === true,
   };
   loadAdapter();
   await tick();
@@ -243,22 +252,38 @@ function check(label, actual, expected) {
   await tick();
   check('第二集也计到', doneCount, 2);
 
-  console.log('\n5. 时间配额在一集中间到点（集数还远远没到）');
+  console.log('\n5. 时间配额在一集中间到点（默认：立刻暂停）');
   v = await start({ episodes: 5, seconds: 600 }, 1500);
+  play(v, 0, 610, 1);
+  await tick();
+  check('立刻把视频按停', v.paused, true);
+  check('同时静音，不漏声音', v.muted, true);
+  check('中断的这一集不计数', doneCount, 0);
+  check('弹了收尾层', endedEmits, 1);
+  let snap0 = null;
+  contentListener({ type: 'LIVE' }, {}, (r) => { snap0 = r; });
+  check('不再是“等片尾”状态', snap0.waitingForEnd, false);
+
+  console.log('\n5b. 打开开关后才等这一集播完');
+  v = await start({ episodes: 5, seconds: 600, waitEpisodeEnd: true }, 1500);
   play(v, 0, 610, 1);
   await tick();
   check('没有把视频按停', v.paused, false);
   check('没记成一集（这集还没播完）', doneCount, 0);
   check('没弹收尾层', endedEmits, 0);
 
-  // 继续看到这一集结束
+  let waiting = null;
+  contentListener({ type: 'LIVE' }, {}, (r) => { waiting = r; });
+  check('LIVE 标记在等片尾', waiting.waitingForEnd, true);
+  check('还没拦截', waiting.blocked, false);
+
   v.ended = true;
   v.currentTime = 1500;
   v.dispatch('timeupdate');
   v.dispatch('ended');
   await tick();
   check('片尾收尾，记 1 集', doneCount, 1);
-  check('弹了收尾层', endedEmits, 1);
+  check('片尾把视频按停', v.paused, true);
 
   console.log('\n6. 用户自己按集数限制：第 2 集播完就收');
   v = await start({ episodes: 2 }, 300);
@@ -276,6 +301,7 @@ function check(label, actual, expected) {
   await tick();
   check('第 2 集收尾', doneCount, 2);
   check('第 2 集弹了收尾层', endedEmits, 1);
+  check('第 2 集播完按停', v2.paused, true);
 
   console.log('\n7. 广告 / 短视频不计数');
   v = await start({ episodes: 5 }, 8);
@@ -289,7 +315,7 @@ function check(label, actual, expected) {
   v = await start({ episodes: 5, seconds: 600 }, 7200);
   play(v, 0, 610, 1);
   await tick();
-  check('当场收尾，不等两小时', doneCount, 1);
+  check('当场收尾，不等两小时', doneCount, 0);
   check('按停', v.paused, true);
 
   console.log('\n9. 面板的实时快照（LIVE）');
@@ -309,8 +335,70 @@ function check(label, actual, expected) {
   v = await start({ episodes: 5, seconds: 600, waitEpisodeEnd: false }, 1500);
   play(v, 0, 610, 1);
   await tick();
-  check('当场收尾', doneCount, 1);
+  check('当场收尾', doneCount, 0);
   check('按停', v.paused, true);
+
+  console.log('\n11. 紧急暂停：倒计时到点强制按下');
+  v = await start({ episodes: 5, seconds: 99999 }, 1500);
+  play(v, 0, 3, 1);
+  v.paused = false;
+  let armed = null;
+  contentListener({ type: 'EMERGENCY', seconds: 1 }, {}, (r) => { armed = r; });
+  check('安排成功', armed && armed.ok, true);
+  await new Promise((r) => setTimeout(r, 200));
+  check('倒计时期间还在播', v.paused, false);
+  let live1 = null;
+  contentListener({ type: 'LIVE' }, {}, (r) => { live1 = r; });
+  check('LIVE 报告剩余秒数', live1.emergencyLeft >= 0 && live1.emergencyLeft <= 1, true);
+
+  await new Promise((r) => setTimeout(r, 1100));
+  check('到点按停', v.paused, true);
+  check('同时静音', v.muted, true);
+  check('走的是紧急拦截文案', blockedReasons[blockedReasons.length - 1], 'emergency');
+
+  // 站点绕过 play()：直接把 paused 改回 false 再推进时间，也要被按回去
+  v.paused = false;
+  v.currentTime = 6;
+  v.dispatch('timeupdate');
+  check('时间推进会被立刻按回', v.paused, true);
+
+  // 站点直接调 play()：拦截期间应该无效
+  v.play();
+  check('拦截期间 play() 无效', v.paused, true);
+
+  // 站点换了一个新的播放器元素，同样要立刻按停
+  const vNew = addVideo(300);
+  vNew.paused = false;
+  vNew.currentTime = 2;
+  vNew.dispatch('timeupdate');
+  check('新播放器也会被按停', vNew.paused, true);
+  videos.push(v);   // 把原来那个放回列表，下面要验证解锁时两者都能解除静音
+
+  // 家长长按解锁之后必须把静音还回去，否则页面会一直没声音
+  window.dispatchEvent(new CustomEvent('cg:unblock', { detail: {} }));
+  await tick();
+  check('解锁后解除静音', v.muted, false);
+
+  console.log('\n12. 紧急暂停可以撤销');
+  v = await start({ episodes: 5, seconds: 99999 }, 1500);
+  play(v, 0, 3, 1);
+  v.paused = false;
+  contentListener({ type: 'EMERGENCY', seconds: 1 }, {}, () => {});
+  contentListener({ type: 'EMERGENCY_CANCEL' }, {}, () => {});
+  await new Promise((r) => setTimeout(r, 1200));
+  check('撤销后没有被按停', v.paused, false);
+  check('没有被静音', v.muted, false);
+
+  console.log('\n13. 刷新后仍处于紧急拦截');
+  v = await start({ episodes: 5, blocked: true }, 300);
+  await new Promise((r) => setTimeout(r, 600));
+  check('启动即拦截', blockedReasons[0], 'emergency');
+  check('新视频被按停', v.paused, true);
+  check('新视频被静音', v.muted, true);
+  v.ended = true;
+  v.dispatch('ended');
+  await tick();
+  check('拦截期间播完也不计数', doneCount, 0);
 
   console.log('\n---------------------------');
   console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');

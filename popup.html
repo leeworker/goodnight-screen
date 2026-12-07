@@ -20,6 +20,26 @@
   .bar > i { display: block; height: 100%; width: 0; background: #ffb74d; transition: width .3s; }
   .bar.time > i { background: #7fb3d5; }
   .stars { margin-top: 14px; font-size: 12px; color: #8a8580; }
+  .wait { margin-top: 10px; font-size: 12px; color: #b4802a; }
+  .wait[hidden] { display: none; }
+  .emerg { margin-top: 14px; padding: 12px; border-radius: 10px; background: #fff; border: 1px solid #eee8e0; }
+  .emerg-head { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .emerg-sub { font-size: 11px; color: #9a948c; margin-bottom: 9px; line-height: 1.6; }
+  .emerg-btns { display: flex; gap: 8px; }
+  .emerg-btns button {
+    flex: 1; padding: 8px 0; font-size: 12px; border-radius: 7px; cursor: pointer;
+    border: 1px solid #f0c98a; background: #fff8ec; color: #8a5a12;
+  }
+  .emerg-btns button:hover { background: #fdf1dd; }
+  .emerg-note {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-top: 10px; font-size: 12px; color: #b4802a;
+  }
+  .emerg-note[hidden] { display: none; }
+  .emerg-note button {
+    padding: 4px 10px; font-size: 12px; border-radius: 6px; cursor: pointer;
+    border: 1px solid #e2ddd5; background: #fff; color: #4a4a4a;
+  }
   .tag { margin-top: 14px; padding: 12px; border-radius: 10px; background: #fff; border: 1px solid #eee8e0; }
   .tag-q { font-size: 13px; margin-bottom: 10px; }
   .tag-btns { display: flex; gap: 6px; }
@@ -61,7 +81,21 @@
   <div class="bar time"><i id="timeBar"></i></div>
 
   <div class="stars" id="stars">星星 —</div>
+  <div class="wait" id="waiting" hidden>时间已到 · 等这集播完再收尾</div>
   <div class="stars" id="night">夜间拦截 —</div>
+
+  <div class="emerg">
+    <div class="emerg-head">紧急暂停</div>
+    <div class="emerg-sub">到点强制按停，用来兜住“该停没停”的情况。倒计时期间可以撤销。</div>
+    <div class="emerg-btns">
+      <button id="emerg30" type="button">30 秒后停</button>
+      <button id="emerg60" type="button">1 分钟后停</button>
+    </div>
+    <div class="emerg-note" id="emergNote" hidden>
+      <span id="emergNoteText"></span>
+      <button id="emergCancel" type="button">取消</button>
+    </div>
+  </div>
 
   <div class="tag" id="tagBox" hidden>
     <div class="tag-q">刚才关掉的时候，他什么反应？</div>
@@ -83,6 +117,6 @@
   <div class="toast" id="toast"></div>
   <div class="foot"><a href="#" id="opts">设置</a></div>
 
-  <script src="popup.js?v=8"></script>
+  <script src="popup.js?v=10"></script>
 </body>
 </html>

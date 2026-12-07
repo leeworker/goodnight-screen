@@ -153,6 +153,7 @@
   function blockReasonOf(st) {
     if (!st) return 'quota';
     if (st.blockReason === 'night' || st.nightBlocked === true) return 'night';
+    if (st.blockReason === 'emergency') return 'emergency';
     return 'quota';
   }
 
@@ -190,6 +191,62 @@
   function goodbyeText(st) {
     if (RULES) return RULES.goodbyeLine(new Date(), { name: callName(st) });
     return callName(st) + '，拜拜，明天见。';
+  }
+
+  function emergencyVoice(st) {
+    const name = callName(st);
+    if (RULES) return RULES.emergencyLines(new Date(), { name });
+    return {
+      hint: '先让眼睛休息一下',
+      first: name + '，已经暂停了，先让眼睛休息一下。',
+      rest: name + '，已经暂停了，先休息一会儿吧。',
+    };
+  }
+
+  // ---- 紧急暂停倒计时条 ---------------------------------------------------
+  // 单独一个元素，不进 #cg-root：那个根节点是全屏的，挂上去会挡住播放器点击。
+  let emergBar = null;
+  let emergTick = null;
+
+  function ensureEmergBar() {
+    if (emergBar && document.contains(emergBar)) return emergBar;
+    emergBar = document.createElement('div');
+    emergBar.id = 'cg-emerg';
+    emergBar.hidden = true;
+    emergBar.innerHTML = '<span class="cg-emerg-dot"></span><span class="cg-emerg-text"></span>';
+    (document.body || document.documentElement).appendChild(emergBar);
+    return emergBar;
+  }
+
+  function showEmergencyBar(detail) {
+    const seconds = Math.max(0, Math.round(Number(detail && detail.seconds) || 0));
+    if (!seconds) return;
+    const el = ensureEmergBar();
+    const text = el.querySelector('.cg-emerg-text');
+    if (!text) return;
+    const until = Number(detail.until) || (Date.now() + seconds * 1000);
+    el.hidden = false;
+
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      text.textContent = left > 0 ? left + ' 秒后自动暂停' : '正在暂停…';
+      if (left <= 0) stopEmergencyTick();
+    };
+    stopEmergencyTick();
+    tick();
+    emergTick = setInterval(tick, 500);
+  }
+
+  function stopEmergencyTick() {
+    if (emergTick) {
+      clearInterval(emergTick);
+      emergTick = null;
+    }
+  }
+
+  function hideEmergencyBar() {
+    stopEmergencyTick();
+    if (emergBar) emergBar.hidden = true;
   }
 
   // 夜间拦截不是永久的：到了早上这段拦截自己退场，不用家长来点。
@@ -398,11 +455,12 @@
 
   // ---- 展示 --------------------------------------------------------------
   function showEnd(st) {
-    // 深夜到点不该出现"按星星换奖励"的收尾——那是奖励还在看的行为
-    if (blockReasonOf(st) === 'night') {
+    // 深夜 / 紧急暂停不该出现"按星星换奖励"的收尾
+    if (blockReasonOf(st) !== 'quota') {
       showBlocked(st);
       return;
     }
+    hideEmergencyBar();
     status = st;
     claimed = false;
     stopNightWake();
@@ -434,19 +492,26 @@
     status = st;
     claimed = true; // 拦截态不给星星
     stopNightWake();
+    hideEmergencyBar();
     if (autoTimer) {
       clearTimeout(autoTimer);
       autoTimer = null;
     }
     ensureRoot();
 
-    const night = blockReasonOf(st) === 'night';
-    const lines = night ? nightVoice(st) : quotaVoice(st);
+    const reason = blockReasonOf(st);
+    const night = reason === 'night';
+    const emergency = reason === 'emergency';
+    const lines = night ? nightVoice(st) : (emergency ? emergencyVoice(st) : quotaVoice(st));
 
     if (night) {
       q('.cg-title').textContent = '动画片睡觉了';
       q('.cg-sub').textContent = '现在已经很晚了，今天不能再看了';
       q('.cg-hint').textContent = '去刷牙洗脸，上床睡觉吧 · 明天早上再看';
+    } else if (emergency) {
+      q('.cg-title').textContent = '已经暂停啦';
+      q('.cg-sub').textContent = '先让眼睛休息一下';
+      q('.cg-hint').textContent = '想接着看，长按右下方找家长';
     } else {
       q('.cg-title').textContent = '今天的动画片已经看完了';
       q('.cg-sub').textContent = '看的时间已经够长啦';
@@ -584,9 +649,20 @@
 
   async function doUnlock() {
     stopSpeakLoop();
-    await send({ type: 'EXTEND' });
+    const reason = blockReasonOf(status);
+    // 紧急暂停会落盘，解锁要先把它撤掉；额度真的用完了才顺带加时间。
+    // 其他情况（额度用完 / 深夜）都得 EXTEND，否则解锁后会被立刻重新拦回去。
+    if (reason === 'emergency') {
+      await send({ type: 'EMERGENCY_CLEAR' });
+      if (status && status.over) await send({ type: 'EXTEND' });
+    } else {
+      await send({ type: 'EXTEND' });
+    }
+
     // 深夜被放行时不要只说"再看一会儿"，家长的话要跟场景对上
-    speak(blockReasonOf(status) === 'night' ? '好的，今晚再看一会儿，看完要去睡觉。' : '好的，再看一会儿。');
+    if (reason === 'night') speak('好的，今晚再看一会儿，看完要去睡觉。');
+    else speak('好的，继续看吧。');
+
     emit('cg:unblock');
     hide();
   }
@@ -655,6 +731,7 @@
     // 否则 5 分钟后那个 autoTimer 还会在空气里说一句"拜拜"
     stopNightWake();
     stopSpeakLoop();
+    hideEmergencyBar();
     if (autoTimer) {
       clearTimeout(autoTimer);
       autoTimer = null;
@@ -679,6 +756,9 @@
   window.addEventListener('cg:final-stretch', () => showSand());
   // 家长从工具栏面板里改了配额，页面这边要自动放行，不然他得手动刷新
   window.addEventListener('cg:quota-restored', () => hide());
+  // 紧急暂停：先给一段倒计时，到点由适配层硬停
+  window.addEventListener('cg:emergency', (e) => showEmergencyBar(e.detail || {}));
+  window.addEventListener('cg:emergency-cancel', () => hideEmergencyBar());
 
   document.addEventListener('fullscreenchange', mount);
   // 全屏状态可能是异步建立的，兜一下

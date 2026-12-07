@@ -96,6 +96,8 @@ for (const p of R.PERIODS) {
   ALL.push(R.nightLines(d, {}).rest);
   ALL.push(R.quotaLines(d, {}).first);
   ALL.push(R.quotaLines(d, {}).rest);
+  ALL.push(R.emergencyLines(d, {}).first);
+  ALL.push(R.emergencyLines(d, {}).rest);
   ALL.push(R.goodbyeLine(d, {}));
 }
 const bad = ALL.filter((t) => t.indexOf('时间到') >= 0 || t.indexOf('还剩') >= 0);
@@ -113,7 +115,13 @@ ok('说清已经看完', quota.first.indexOf('已经看完了') > 0);
 ok('指向明天', quota.first.indexOf('明天') > 0);
 ok('不承诺洗完还能看', quota.first.indexOf('洗完就可以继续观看') < 0);
 
-console.log('\nJ. 告别语跟着时段走');
+console.log('\nJ. 紧急暂停：只说“已经暂停”，不报时');
+const em = R.emergencyLines(at(20), { name: '舟舟小朋友' });
+ok('带上称呼', em.first.indexOf('舟舟小朋友') === 0);
+ok('说明已经暂停', em.first.indexOf('已经暂停了') > 0);
+ok('不说时间到', em.first.indexOf('时间到') < 0);
+
+console.log('\nK. 告别语跟着时段走');
 ok('睡前说晚安', R.goodbyeLine(at(22), {}).indexOf('晚安') > 0);
 ok('午间说午安', R.goodbyeLine(at(13), {}).indexOf('午安') > 0);
 ok('白天说明天见', R.goodbyeLine(at(10), {}).indexOf('明天见') > 0);

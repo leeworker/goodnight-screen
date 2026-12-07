@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "动画片守卫",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "按集数播放，播完由设备自己宣布结束，孩子自己按下关闭键换星星。夜间到点自动停播。",
   "permissions": [
     "storage"

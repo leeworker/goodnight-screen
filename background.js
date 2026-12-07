@@ -43,7 +43,7 @@ const DEFAULTS = {
     unlockQuestion: '',
     unlockAnswer: '',
     endSceneMinutes: 5,  // 收尾画面（含语音）循环多久，然后才真正熄屏
-    waitEpisodeEnd: true,  // 时间到了先让这一集播完，不在剧情中间切断
+    waitEpisodeEnd: false, // 默认时间一到立刻暂停；开起来才等这一集播完
     nightBlockEnabled: true,  // 夜间时段一律不播，配额还有也不播
     nightStartHour: 23,  // 夜间从几点开始
     nightEndHour: 6,     // 夜间到几点结束（可跨午夜）
@@ -58,6 +58,7 @@ const DEFAULTS = {
     selfClosed: 0,
     pendingReaction: null,
     nightBypass: '',     // 等于今天的日期表示家长今晚已经放行过
+    emergencyDate: '',   // 等于今天的日期表示家长按过紧急暂停，刷新也要保持停住
   },
 };
 
@@ -83,7 +84,7 @@ function normalizeSettings(raw) {
     maxMinutes: clampInt(s.maxMinutes, 10, 0, 180),
     minEpisodeSec: clampInt(s.minEpisodeSec, 10, 10, 3600),
     endSceneMinutes: clampInt(s.endSceneMinutes, 5, 1, 30),
-    waitEpisodeEnd: s.waitEpisodeEnd !== false,
+    waitEpisodeEnd: s.waitEpisodeEnd === true,
     nightBlockEnabled: s.nightBlockEnabled !== false,
     nightStartHour: clampHourSafe(s.nightStartHour, 23),
     nightEndHour: clampHourSafe(s.nightEndHour, 6),
@@ -113,6 +114,7 @@ async function loadStore() {
     store.state.bonusSeconds = 0;
     store.state.pendingReaction = null;
     store.state.nightBypass = '';
+    store.state.emergencyDate = '';
   }
   return store;
 }
@@ -164,6 +166,10 @@ function statusOf(store) {
   const episodesOver = lim.episodes !== null && st.episodesWatched >= lim.episodes;
   const secondsOver = lim.seconds !== null && st.secondsWatched >= lim.seconds;
   const over = episodesOver || secondsOver;
+  // 紧急暂停是家长手动按的，落在当天：刷新页面也保持停住，直到家长解锁
+  const emergencyBlocked = !!st.emergencyDate && st.emergencyDate === today();
+  const blocked = over || night.active || emergencyBlocked;
+  const blockReason = night.active ? 'night' : (emergencyBlocked ? 'emergency' : (over ? 'quota' : null));
 
   return {
     maxEpisodes: store.settings.maxEpisodes,
@@ -176,8 +182,9 @@ function statusOf(store) {
     remainingSeconds: lim.seconds === null ? null : Math.max(0, lim.seconds - st.secondsWatched),
     // over 只说配额，blocked 才是最终能不能播——收尾层要按这个分文案
     over,
-    blocked: over || night.active,
-    blockReason: night.active ? 'night' : (over ? 'quota' : null),
+    blocked,
+    blockReason,
+    emergencyBlocked,
     nightBlockEnabled: night.enabled,
     nightStartHour: night.start,
     nightEndHour: night.end,
@@ -212,11 +219,15 @@ async function handle(msg) {
     }
 
     // 一集播完了。返回的 over 表示配额已经用尽，应该收尾。
+    // count=false 表示这集是被配额从中间切断的：不计集数，但照样记一条、照样留打标。
     case 'EPISODE_DONE': {
-      const lim = limitsOf(store);
-      // 集数已经超了就不再累加，避免重复触发时数字虚高
-      if (lim.episodes === null || store.state.episodesWatched < lim.episodes) {
-        store.state.episodesWatched += 1;
+      const count = msg.count !== false;
+      if (count) {
+        const lim = limitsOf(store);
+        // 集数已经超了就不再累加，避免重复触发时数字虚高
+        if (lim.episodes === null || store.state.episodesWatched < lim.episodes) {
+          store.state.episodesWatched += 1;
+        }
       }
       const after = statusOf(store);
       if (after.over) {
@@ -225,16 +236,34 @@ async function handle(msg) {
           episodes: store.state.episodesWatched,
           seconds: store.state.secondsWatched,
         };
+        // 顺手带回这份响应里，panel 拿到就能显示打标，不用再问一次
+        after.pendingReaction = store.state.pendingReaction;
       }
       store.log.push({
         ts: Date.now(),
-        type: 'episode',
+        type: count ? 'episode' : 'cut',
         episodes: store.state.episodesWatched,
         seconds: store.state.secondsWatched,
         over: after.over,
       });
       await saveStore(store);
       return after;
+    }
+
+    // 孩子自己按下了关闭键
+    // 紧急暂停落盘：页面刷新后仍然停住
+    case 'EMERGENCY_STOP': {
+      store.state.emergencyDate = today();
+      store.log.push({ ts: Date.now(), type: 'emergency-stop' });
+      await saveStore(store);
+      return statusOf(store);
+    }
+
+    case 'EMERGENCY_CLEAR': {
+      store.state.emergencyDate = '';
+      store.log.push({ ts: Date.now(), type: 'emergency-clear' });
+      await saveStore(store);
+      return statusOf(store);
     }
 
     // 孩子自己按下了关闭键
@@ -252,6 +281,7 @@ async function handle(msg) {
       const night = nightStateOf(store);
       store.state.bonusEpisodes += 1;
       store.state.bonusSeconds += 300;
+      store.state.emergencyDate = '';   // 家长解锁 = 撤销紧急暂停
       if (night.active) store.state.nightBypass = today();
       store.log.push({
         ts: Date.now(),
@@ -306,6 +336,7 @@ async function handle(msg) {
       store.state.bonusEpisodes = 0;
       store.state.bonusSeconds = 0;
       store.state.pendingReaction = null;
+      store.state.emergencyDate = '';
       store.log.push({ ts: Date.now(), type: 'reset-today' });
       await saveStore(store);
       return statusOf(store);

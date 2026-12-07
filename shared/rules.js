@@ -175,6 +175,17 @@
     };
   }
 
+  // 家长按了紧急暂停，到点强制停下。不是配额用完，所以不说“今天的看完了”
+  function emergencyLines(date, opts) {
+    const name = cleanName(opts && opts.name);
+    return {
+      period: periodOf(date).key,
+      hint: '先让眼睛休息一下',
+      first: name + '，已经暂停了，先让眼睛休息一下。',
+      rest: name + '，已经暂停了，先休息一会儿吧。',
+    };
+  }
+
   function goodbyeLine(date, opts) {
     const name = cleanName(opts && opts.name);
     const p = periodOf(date);
@@ -194,6 +205,7 @@
     closeLines,
     nightLines,
     quotaLines,
+    emergencyLines,
     goodbyeLine,
   };
 });

@@ -227,10 +227,48 @@ async function setup(settings) {
   await call({ type: 'UPDATE_SETTINGS', settings: { endSceneMinutes: 0 } });
   st = await call({ type: 'GET_STATUS' });
   check('至少 1 分钟', st.endSceneMinutes, 1);
-  check('默认等这集播完', st.waitEpisodeEnd, true);
-  await call({ type: 'UPDATE_SETTINGS', settings: { waitEpisodeEnd: false } });
+  check('默认到点立刻暂停', st.waitEpisodeEnd, false);
+  await call({ type: 'UPDATE_SETTINGS', settings: { waitEpisodeEnd: true } });
   st = await call({ type: 'GET_STATUS' });
-  check('可以关掉', st.waitEpisodeEnd, false);
+  check('可以改成等这集播完', st.waitEpisodeEnd, true);
+
+  console.log('\nS. 被配额切断不算一集，但照样留打标');
+  await setup({ maxEpisodes: 5, maxMinutes: 10 });
+  r = await call({ type: 'EPISODE_DONE', count: false });
+  check('集数没加', r.episodesWatched, 0);
+  check('没超限', r.over, false);
+
+  await setup({ maxEpisodes: 5, maxMinutes: 1 });
+  await call({ type: 'TICK', seconds: 50 });
+  await call({ type: 'TICK', seconds: 20 });
+  r = await call({ type: 'EPISODE_DONE', count: false });
+  check('时间到了照样留打标', !!r.pendingReaction, true);
+  check('切断不占集数', r.episodesWatched, 0);
+
+  const logCut = await call({ type: 'GET_LOG' });
+  check('日志里有切断记录', logCut.log.some((x) => x.type === 'cut'), true);
+
+  console.log('\nT. 紧急暂停落盘：刷新也拦，家长解锁才放开');
+  await setup({ maxEpisodes: 5, maxMinutes: 10 });
+  r = await call({ type: 'EMERGENCY_STOP' });
+  check('进入紧急拦截', r.blocked, true);
+  check('原因是 emergency', r.blockReason, 'emergency');
+  st = await call({ type: 'GET_STATUS' });
+  check('重新读状态仍然拦住（刷新同理）', st.blocked, true);
+  check('闸门也拦住', store.gate.blocked, true);
+
+  r = await call({ type: 'EMERGENCY_CLEAR' });
+  check('撤销后放行', r.blocked, false);
+  check('闸门打开', store.gate.blocked, false);
+
+  await call({ type: 'EMERGENCY_STOP' });
+  r = await call({ type: 'EXTEND' });
+  check('家长加时也撤销急停', r.blocked, false);
+
+  await call({ type: 'EMERGENCY_STOP' });
+  r = await call({ type: 'RESET_TODAY' });
+  check('重置今天撤销急停', r.blocked, false);
+  check('原因是 null', r.blockReason, null);
 
   console.log('\n---------------------------');
   console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');

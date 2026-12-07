@@ -22,6 +22,12 @@ function describe(item) {
   switch (item.type) {
     case 'episode':
       return '看完一集（今天 ' + item.episodes + ' 集 / ' + fmtSec(item.seconds) + '）';
+    case 'cut':
+      return '被配额切断（今天 ' + item.episodes + ' 集 / ' + fmtSec(item.seconds) + '）';
+    case 'emergency-stop':
+      return '紧急暂停（强制停下）';
+    case 'emergency-clear':
+      return '撤销紧急暂停';
     case 'self-close':
       return '孩子自己关掉了，星星 ' + item.stars;
     case 'extend':
@@ -94,7 +100,7 @@ async function load() {
   if (d) d.checked = st.voiceEnabled !== false;
   if (nm) nm.value = st.childName || '小朋友';
   if (es) es.value = st.endSceneMinutes || 5;
-  if (we) we.checked = st.waitEpisodeEnd !== false;
+  if (we) we.checked = st.waitEpisodeEnd === true;
   if (nightOn) nightOn.checked = st.nightBlockEnabled !== false;
   if (ns) ns.value = typeof st.nightStartHour === 'number' ? st.nightStartHour : 23;
   if (ne) ne.value = typeof st.nightEndHour === 'number' ? st.nightEndHour : 6;
@@ -138,7 +144,7 @@ document.getElementById('save').addEventListener('click', async () => {
   const voiceEnabled = voiceEl ? voiceEl.checked : true;
 
   const waitEl = document.getElementById('waitEnd');
-  const waitEpisodeEnd = waitEl ? waitEl.checked : true;
+  const waitEpisodeEnd = waitEl ? waitEl.checked : false;
 
   const nightEl = document.getElementById('nightOn');
   const nightBlockEnabled = nightEl ? nightEl.checked : true;
