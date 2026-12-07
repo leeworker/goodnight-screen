@@ -48,7 +48,7 @@ function pct(used, limit) {
 
 // 结构对不上时给一句人话，而不是让脚本抛异常
 (function checkDom() {
-  const need = ['epsText', 'epsBar', 'timeText', 'timeBar', 'stars', 'tagBox'];
+  const need = ['epsText', 'epsBar', 'timeText', 'timeBar', 'stars', 'night', 'tagBox'];
   const missing = need.filter((id) => !$(id));
   if (!missing.length) return true;
   document.body.innerHTML =
@@ -60,14 +60,35 @@ function pct(used, limit) {
   return false;
 })();
 
-async function render() {
-  const st = await send({ type: 'GET_STATUS' });
+function two(n) {
+  return String(n).padStart(2, '0');
+}
 
-  if (st.error) {
-    setText('epsText', '读取失败');
-    setText('timeText', st.error);
-    return;
+// ---- 实时数据 ------------------------------------------------------------
+// 后台只在每 3 秒的 TICK 里落一次盘，光读状态会像卡住的秒表。
+// 面板开着的时候每秒直接问页面要一次现场数据：那边连还没上报的零头都算好了。
+let lastStatus = null;
+let lastLive = null;
+let liveTabId = null;
+let liveFails = 0;
+let liveTimer = null;
+
+function effectiveStatus() {
+  if (!lastStatus) return null;
+  const st = { ...lastStatus };
+  if (lastLive && lastLive.ok) {
+    // 只往上取，不往下拉：另一标签页也在看时，后台的总数不能倒退
+    const liveSec = Math.round(Number(lastLive.watchedSeconds) || 0);
+    if (liveSec > st.secondsWatched) st.secondsWatched = liveSec;
+    const liveEps = Number(lastLive.episodesWatched) || 0;
+    if (liveEps > st.episodesWatched) st.episodesWatched = liveEps;
   }
+  return st;
+}
+
+function paint() {
+  const st = effectiveStatus();
+  if (!st) return;
 
   const epsUnlimited = st.episodeLimit === null;
   setText('epsText', epsUnlimited
@@ -83,28 +104,114 @@ async function render() {
 
   setText('stars', '星星 ' + st.stars + ' 颗 · 自己关掉 ' + st.selfClosed + ' 次');
 
+  if (st.nightBlockEnabled === false) {
+    setText('night', '夜间拦截 已关闭');
+  } else {
+    // 老版本后台可能没这两个字段，兜个默认值，别显示成 undefined:00
+    const hs = typeof st.nightStartHour === 'number' ? st.nightStartHour : 23;
+    const he = typeof st.nightEndHour === 'number' ? st.nightEndHour : 6;
+    const span = two(hs) + ':00–' + two(he) + ':00';
+    setText('night', '夜间拦截 ' + span + (st.nightBlocked ? ' · 现在生效中' : ''));
+  }
+
   const tag = $('tagBox');
   if (tag) tag.hidden = !st.pendingReaction;
 }
+
+async function refresh() {
+  const st = await send({ type: 'GET_STATUS' });
+  if (!st || st.error) {
+    setText('epsText', '读取失败');
+    setText('timeText', (st && st.error) || '后台没有响应');
+    return;
+  }
+
+  // 计数被清零/重置时，上一份现场数据已经过期，丢掉，否则旧数字会被 max() 顶上去。
+  // 阈值留 5 秒：现场值本来就比落盘值多出最多 3 秒还没上报的零头，不能用它判断“倒退”。
+  if (lastLive) {
+    const liveSec = Math.round(Number(lastLive.watchedSeconds) || 0);
+    const liveEps = Number(lastLive.episodesWatched) || 0;
+    if (st.secondsWatched + 5 < liveSec || st.episodesWatched < liveEps) lastLive = null;
+  }
+
+  lastStatus = st;
+  paint();
+}
+
+function stopLive() {
+  if (liveTimer) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+  }
+}
+
+async function pollLive() {
+  if (liveTabId === null) return;
+  try {
+    const r = await chrome.tabs.sendMessage(liveTabId, { type: 'LIVE' });
+    if (!r || !r.ok) {
+      liveFails += 1;
+      if (liveFails >= 3) stopLive();
+      return;
+    }
+    liveFails = 0;
+    lastLive = r;
+    paint();
+  } catch (_) {
+    // 页面没注入 content script（不支持 / 没刷新）时就是这里，试三次就停
+    liveFails += 1;
+    if (liveFails >= 3) stopLive();
+  }
+}
+
+async function startLive() {
+  try {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs && tabs[0];
+    if (!tab || typeof tab.id !== 'number') return;
+    liveTabId = tab.id;
+    await pollLive();
+    stopLive();
+    liveTimer = setInterval(pollLive, 1000);
+  } catch (_) {
+    // 拿不到标签页就只靠 storage 变化刷新
+  }
+}
+
+// 后台写状态（每 3 秒一次 TICK、打标、放宽额度）时跟着重读一次，
+// 这样星星、夜间状态这些不常变的数字也不用重开面板
+if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (!changes.state && !changes.gate) return;
+    refresh();
+  });
+}
+
+window.addEventListener('pagehide', stopLive);
 
 document.querySelectorAll('.tag-btns button').forEach((btn) => {
   btn.addEventListener('click', async () => {
     await send({ type: 'TAG_REACTION', value: btn.dataset.v });
     toast('记下了');
-    render();
+    refresh();
   });
 });
 
 on('extend', 'click', async () => {
+  const before = await send({ type: 'GET_STATUS' });
   await send({ type: 'EXTEND' });
-  toast('加了 1 集 和 5 分钟');
-  render();
+  toast(before && before.nightBlocked
+    ? '加了 1 集 和 5 分钟（今晚也放行）'
+    : '加了 1 集 和 5 分钟');
+  refresh();
 });
 
 on('reset', 'click', async () => {
   await send({ type: 'RESET_TODAY' });
+  lastLive = null;
   toast('今天的计数清零了');
-  render();
+  refresh();
 });
 
 on('opts', 'click', (e) => {
@@ -173,6 +280,11 @@ on('diag', 'click', async () => {
   lines.push('上限：' + (r.episodeLimit === null ? '不限' : r.episodeLimit + ' 集') +
     ' / ' + (r.secondLimit === null ? '不限' : fmt(r.secondLimit)));
   lines.push('当前状态：' + (r.blocked ? '拦截中' : r.limitHit ? '等待收尾' : '正常监听'));
+  if (r.night) {
+    lines.push('夜间拦截：' + (r.night.enabled ? '开启' : '关闭') +
+      '（' + r.night.start + ':00–' + r.night.end + ':00）' +
+      (r.night.bypass ? ' · 家长今晚已放行' : r.nightBlocked ? ' · 生效中' : ''));
+  }
 
   if (r.found && r.videos[0] && r.videos[0].duration > 0 && r.videos[0].duration < r.minEpisodeSec) {
     lines.push('');
@@ -182,4 +294,5 @@ on('diag', 'click', async () => {
   box.textContent = lines.join('\n');
 });
 
-render();
+refresh();
+startLive();

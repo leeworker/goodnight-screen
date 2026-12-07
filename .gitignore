@@ -4,3 +4,6 @@ node_modules/
 *.log
 .idea/
 .vscode/
+
+# 本地工作记忆（WorkBuddy）
+.workbuddy/

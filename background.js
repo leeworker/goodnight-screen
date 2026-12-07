@@ -1,6 +1,35 @@
 // 动画片守卫 —— 状态中枢
 // 唯一的状态持有者：content script 通过消息读写，避免多标签页并发写坏数据。
 // 配额是双约束：集数和时长哪个先到就收尾。任一项设成 0 表示该维度不限。
+// 另有一条硬规则：夜间时段（默认 23:00–06:00）一律不许播，配额还有也不许。
+
+/* global importScripts */
+// service worker 是 classic 脚本，用 importScripts 拿共用规则；
+// Node 测试里没有 importScripts，退回 require。
+let RULES = null;
+try {
+  if (typeof importScripts === 'function') {
+    importScripts('shared/rules.js');
+    RULES = self.__cgRules;
+  }
+} catch (_) {
+  RULES = null;
+}
+if (!RULES && typeof require === 'function') RULES = require('./shared/rules.js');
+
+// 规则文件出问题（缓存、打包漏了）时不能让整个中枢抛异常：
+// 夜间判定退回“不拦”，时刻值退回本地夹取——宁可少一条规则，也不能让扩展失联。
+function clampHourSafe(v, fallback) {
+  if (RULES && typeof RULES.clampHour === 'function') return RULES.clampHour(v, fallback);
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(23, Math.max(0, n));
+}
+
+function inNightWindowSafe(date, settings) {
+  if (!RULES || typeof RULES.inNightWindow !== 'function') return false;
+  return RULES.inNightWindow(date, settings);
+}
 
 const DEFAULTS = {
   settings: {
@@ -13,6 +42,11 @@ const DEFAULTS = {
     unlockPin: '',       // 空表示没设，长按直接放行（避免把人锁死）
     unlockQuestion: '',
     unlockAnswer: '',
+    endSceneMinutes: 5,  // 收尾画面（含语音）循环多久，然后才真正熄屏
+    waitEpisodeEnd: true,  // 时间到了先让这一集播完，不在剧情中间切断
+    nightBlockEnabled: true,  // 夜间时段一律不播，配额还有也不播
+    nightStartHour: 23,  // 夜间从几点开始
+    nightEndHour: 6,     // 夜间到几点结束（可跨午夜）
   },
   state: {
     date: '',
@@ -23,6 +57,7 @@ const DEFAULTS = {
     stars: 0,
     selfClosed: 0,
     pendingReaction: null,
+    nightBypass: '',     // 等于今天的日期表示家长今晚已经放行过
   },
 };
 
@@ -32,10 +67,39 @@ function today() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+function clampInt(v, fallback, min, max) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+// 设置只有一个入口，所有数值都在这里收口。
+// 页面上的 input 能被手改成任何值，别指望 options.js 一定先跑过校验。
+function normalizeSettings(raw) {
+  const s = { ...DEFAULTS.settings, ...(raw || {}) };
+  return {
+    ...s,
+    maxEpisodes: clampInt(s.maxEpisodes, 2, 0, 20),
+    maxMinutes: clampInt(s.maxMinutes, 10, 0, 180),
+    minEpisodeSec: clampInt(s.minEpisodeSec, 10, 10, 3600),
+    endSceneMinutes: clampInt(s.endSceneMinutes, 5, 1, 30),
+    waitEpisodeEnd: s.waitEpisodeEnd !== false,
+    nightBlockEnabled: s.nightBlockEnabled !== false,
+    nightStartHour: clampHourSafe(s.nightStartHour, 23),
+    nightEndHour: clampHourSafe(s.nightEndHour, 6),
+    voiceEnabled: s.voiceEnabled !== false,
+    childName: typeof s.childName === 'string' && s.childName.trim() ? s.childName.trim().slice(0, 12) : '小朋友',
+    unlockMode: s.unlockMode === 'question' ? 'question' : 'pin',
+    unlockPin: String(s.unlockPin || ''),
+    unlockQuestion: String(s.unlockQuestion || ''),
+    unlockAnswer: String(s.unlockAnswer || ''),
+  };
+}
+
 async function loadStore() {
   const raw = await chrome.storage.local.get(null);
   const store = {
-    settings: { ...DEFAULTS.settings, ...(raw.settings || {}) },
+    settings: normalizeSettings(raw.settings),
     state: { ...DEFAULTS.state, ...(raw.state || {}) },
     log: Array.isArray(raw.log) ? raw.log : [],
   };
@@ -48,6 +112,7 @@ async function loadStore() {
     store.state.bonusEpisodes = 0;
     store.state.bonusSeconds = 0;
     store.state.pendingReaction = null;
+    store.state.nightBypass = '';
   }
   return store;
 }
@@ -60,7 +125,8 @@ async function saveStore(store) {
     log: store.log.slice(-800),
     // gate 是给 content script 的快速闸门：页面刷新时直接读它，
     // 不用等 service worker 醒过来，刷新就绕不过去了。
-    gate: { date: store.state.date, blocked: st.over, ts: Date.now() },
+    // night 单独留一份，content script 光看 blocked 分不清是额度用完还是深夜
+    gate: { date: store.state.date, blocked: st.blocked, night: st.nightBlocked, ts: Date.now() },
   });
 }
 
@@ -73,12 +139,31 @@ function limitsOf(store) {
   };
 }
 
+function nightStateOf(store) {
+  const s = store.settings;
+  const bypassed = !!store.state.nightBypass && store.state.nightBypass === today();
+  return {
+    enabled: s.nightBlockEnabled !== false,
+    start: s.nightStartHour,
+    end: s.nightEndHour,
+    bypassed,
+    // 到点后无论配额还剩多少都拦；家长今天长按解锁过就不再拦
+    active: !bypassed && inNightWindowSafe(new Date(), {
+      nightBlockEnabled: s.nightBlockEnabled,
+      nightStartHour: s.nightStartHour,
+      nightEndHour: s.nightEndHour,
+    }),
+  };
+}
+
 function statusOf(store) {
   const lim = limitsOf(store);
   const st = store.state;
+  const night = nightStateOf(store);
 
   const episodesOver = lim.episodes !== null && st.episodesWatched >= lim.episodes;
   const secondsOver = lim.seconds !== null && st.secondsWatched >= lim.seconds;
+  const over = episodesOver || secondsOver;
 
   return {
     maxEpisodes: store.settings.maxEpisodes,
@@ -89,7 +174,17 @@ function statusOf(store) {
     secondsWatched: st.secondsWatched,
     remainingEpisodes: lim.episodes === null ? null : Math.max(0, lim.episodes - st.episodesWatched),
     remainingSeconds: lim.seconds === null ? null : Math.max(0, lim.seconds - st.secondsWatched),
-    over: episodesOver || secondsOver,
+    // over 只说配额，blocked 才是最终能不能播——收尾层要按这个分文案
+    over,
+    blocked: over || night.active,
+    blockReason: night.active ? 'night' : (over ? 'quota' : null),
+    nightBlockEnabled: night.enabled,
+    nightStartHour: night.start,
+    nightEndHour: night.end,
+    nightBlocked: night.active,
+    nightBypass: night.bypassed,
+    endSceneMinutes: store.settings.endSceneMinutes,
+    waitEpisodeEnd: store.settings.waitEpisodeEnd,
     stars: st.stars,
     selfClosed: st.selfClosed,
     voiceEnabled: store.settings.voiceEnabled,
@@ -151,15 +246,19 @@ async function handle(msg) {
       return { stars: store.state.stars };
     }
 
-    // 家长临时解锁：同时加 1 集和 5 分钟，无论卡在哪个维度都能解开
+    // 家长临时解锁：同时加 1 集和 5 分钟，无论卡在哪个维度都能解开。
+    // 深夜长按解锁的语义是"今晚我允许"，所以顺手把夜间拦截也放行到明天。
     case 'EXTEND': {
+      const night = nightStateOf(store);
       store.state.bonusEpisodes += 1;
       store.state.bonusSeconds += 300;
+      if (night.active) store.state.nightBypass = today();
       store.log.push({
         ts: Date.now(),
         type: 'extend',
         bonusEpisodes: store.state.bonusEpisodes,
         bonusSeconds: store.state.bonusSeconds,
+        nightBypass: !!night.active,
       });
       await saveStore(store);
       return statusOf(store);
@@ -180,9 +279,9 @@ async function handle(msg) {
     }
 
     case 'UPDATE_SETTINGS': {
-      store.settings = { ...store.settings, ...msg.settings };
+      store.settings = normalizeSettings({ ...store.settings, ...msg.settings });
       await saveStore(store);
-      return { ok: true, settings: store.settings };
+      return { ok: true, settings: store.settings, status: statusOf(store) };
     }
 
     case 'GET_LOG':
@@ -200,6 +299,7 @@ async function handle(msg) {
       return { ok: true };
     }
 
+    // 只清计数。家长今晚长按解锁拿到的放行是另一码事，不跟着一起撤回
     case 'RESET_TODAY': {
       store.state.episodesWatched = 0;
       store.state.secondsWatched = 0;

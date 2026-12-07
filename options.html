@@ -37,6 +37,9 @@
     width: 100%; padding: 7px 10px; font-size: 13px;
     border: 1px solid #e2ddd5; border-radius: 7px; background: #fff; color: #2b2b2b;
   }
+  .hours { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9a948c; }
+  .hours input { width: 62px; }
+  .hours input:disabled { background: #f6f3ef; color: #b6b0a8; }
   .btn {
     margin-top: 16px; padding: 9px 22px; font-size: 13px; border-radius: 8px; cursor: pointer;
     border: none; background: #ffb74d; color: #3d2b0a; font-weight: 500;
@@ -94,6 +97,39 @@
     </div>
     <div class="row">
       <div>
+        <div class="label">时间到了等这集播完</div>
+        <div class="desc">开启后时间配额到点会先让当前这一集播完再收尾，不在剧情中间切断；剩下太长（超过 15 分钟）时仍会当场收。关掉则到点立刻切。</div>
+      </div>
+      <input type="checkbox" id="waitEnd">
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">收尾画面停留（分钟）</div>
+        <div class="desc">关门后小动物和语音循环这么久，然后才真正熄屏。播放期间语音每分钟重复一遍。</div>
+      </div>
+      <input type="number" id="endScene" min="1" max="30" step="1">
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">夜间一律不播放</div>
+        <div class="desc">到点就算配额还剩也不让播。家长在页面上长按解锁可以当晚临时放行。</div>
+      </div>
+      <input type="checkbox" id="nightOn">
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">夜间时段</div>
+        <div class="desc">跨午夜也行，比如 23 点到次日 6 点。起止相同等于关闭拦截。</div>
+      </div>
+      <div class="hours">
+        <input type="number" id="nightStart" min="0" max="23" step="1">
+        <span>到</span>
+        <input type="number" id="nightEnd" min="0" max="23" step="1">
+        <span>点</span>
+      </div>
+    </div>
+    <div class="row">
+      <div>
         <div class="label">解锁验证方式</div>
         <div class="desc">页面上长按 3 秒后要过的这道关。两项都留空则长按直接解锁。</div>
       </div>
@@ -129,6 +165,6 @@
     <div class="tip">关掉之后去工具栏点一下图标，可以一键打标「自己关的 / 没事 / 哭了」。攒两周再看，才看得出到底有没有用。</div>
   </div>
 </div>
-<script src="options.js?v=5"></script>
+<script src="options.js?v=7"></script>
 </body>
 </html>

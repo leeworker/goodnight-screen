@@ -64,6 +64,16 @@ function syncUnlockRows() {
   if (qRow) qRow.hidden = mode !== 'question';
 }
 
+// 夜间开关关掉时，把起止时刻置灰：值还留着，下次打开还是原来那一段
+function syncNightRows() {
+  const on = document.getElementById('nightOn');
+  const enabled = !on || on.checked;
+  ['nightStart', 'nightEnd'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !enabled;
+  });
+}
+
 async function load() {
   const st = await send({ type: 'GET_STATUS' });
   if (st.error) return;
@@ -73,11 +83,21 @@ async function load() {
   const c = document.getElementById('minsec');
   const d = document.getElementById('voice');
   const nm = document.getElementById('childName');
+  const es = document.getElementById('endScene');
+  const we = document.getElementById('waitEnd');
+  const nightOn = document.getElementById('nightOn');
+  const ns = document.getElementById('nightStart');
+  const ne = document.getElementById('nightEnd');
   if (a) a.value = st.maxEpisodes;
   if (b) b.value = st.maxMinutes;
   if (c) c.value = st.minEpisodeSec || 10;
   if (d) d.checked = st.voiceEnabled !== false;
   if (nm) nm.value = st.childName || '小朋友';
+  if (es) es.value = st.endSceneMinutes || 5;
+  if (we) we.checked = st.waitEpisodeEnd !== false;
+  if (nightOn) nightOn.checked = st.nightBlockEnabled !== false;
+  if (ns) ns.value = typeof st.nightStartHour === 'number' ? st.nightStartHour : 23;
+  if (ne) ne.value = typeof st.nightEndHour === 'number' ? st.nightEndHour : 6;
 
   // 解锁凭据直接读 storage，不让它在消息里来回传
   const raw = await chrome.storage.local.get('settings');
@@ -91,10 +111,14 @@ async function load() {
   if (qq) qq.value = s.unlockQuestion || '';
   if (aa) aa.value = s.unlockAnswer || '';
   syncUnlockRows();
+  syncNightRows();
 }
 
 const modeEl = document.getElementById('unlockMode');
 if (modeEl) modeEl.addEventListener('change', syncUnlockRows);
+
+const nightOnEl = document.getElementById('nightOn');
+if (nightOnEl) nightOnEl.addEventListener('change', syncNightRows);
 
 document.getElementById('save').addEventListener('click', async () => {
   const num = (id, fallback) => {
@@ -109,8 +133,17 @@ document.getElementById('save').addEventListener('click', async () => {
   const maxEpisodes = Math.max(0, Math.min(20, Math.round(num('maxEpisodes', 2) || 0)));
   const maxMinutes = Math.max(0, Math.min(180, Math.round(num('maxMinutes', 10) || 0)));
   const minEpisodeSec = Math.max(10, Math.min(3600, num('minsec', 10) || 10));
+  const endSceneMinutes = Math.max(1, Math.min(30, Math.round(num('endScene', 5) || 5)));
   const voiceEl = document.getElementById('voice');
   const voiceEnabled = voiceEl ? voiceEl.checked : true;
+
+  const waitEl = document.getElementById('waitEnd');
+  const waitEpisodeEnd = waitEl ? waitEl.checked : true;
+
+  const nightEl = document.getElementById('nightOn');
+  const nightBlockEnabled = nightEl ? nightEl.checked : true;
+  const nightStartHour = Math.max(0, Math.min(23, Math.round(num('nightStart', 23) || 0)));
+  const nightEndHour = Math.max(0, Math.min(23, Math.round(num('nightEnd', 6) || 0)));
 
   const childName = val('childName') || '小朋友';
 
@@ -124,6 +157,13 @@ document.getElementById('save').addEventListener('click', async () => {
   if (maxEpisodes === 0 && maxMinutes === 0) {
     el.style.color = '#e57373';
     el.textContent = '两个都设 0 等于完全不管，至少留一个';
+    setTimeout(() => { el.textContent = ''; el.style.color = ''; }, 2600);
+    return;
+  }
+
+  if (nightBlockEnabled && nightStartHour === nightEndHour) {
+    el.style.color = '#e57373';
+    el.textContent = '夜间的开始和结束不能是同一点（相同等于不拦）';
     setTimeout(() => { el.textContent = ''; el.style.color = ''; }, 2600);
     return;
   }
@@ -146,6 +186,7 @@ document.getElementById('save').addEventListener('click', async () => {
     type: 'UPDATE_SETTINGS',
     settings: {
       maxEpisodes, maxMinutes, minEpisodeSec, voiceEnabled, childName,
+      endSceneMinutes, waitEpisodeEnd, nightBlockEnabled, nightStartHour, nightEndHour,
       unlockMode, unlockPin, unlockQuestion, unlockAnswer,
     },
   });

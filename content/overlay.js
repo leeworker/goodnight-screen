@@ -1,17 +1,22 @@
 // 收尾层：整个产品的核心。
 // 原则：不吓人、不弹警告、不说"还剩几分钟"。画面像电影院散场一样暗下来，
 // 由小动物宣布"今天看完了"，然后让孩子自己按下那颗笑着的星星——执行权交给他，选择权不交。
+// 收尾画面要循环够久（默认 5 分钟）：说完就黑，孩子还没反应过来，等于白说。
 
 (function () {
   if (window.__cgOverlayLoaded) return;
   window.__cgOverlayLoaded = true;
 
-  const AUTO_CLOSE_MS = 20000;   // 不按就自动关，但拿不到星星。留够听三遍的时间
-  const AFTER_CLAIM_MS = 3200;   // 按完之后停留多久再进入告别
+  const RULES = window.__cgRules || null;
+
+  const DEFAULT_SCENE_MIN = 5;    // 收尾画面默认循环 5 分钟，设置页可改 1–30
+  const AFTER_CLAIM_MS = 3200;    // 按完星星后停留多久再进入告别
+  const REPEAT_EVERY_MS = 60000;  // 之后每隔多久再念一遍短句
 
   let root = null;
   let status = null;
   let autoTimer = null;
+  let nightWakeTimer = null;
   let claimed = false;
   let parentPressTimer = null;
 
@@ -43,50 +48,70 @@
     }
   }
 
-  // 循环播报：孩子第一次多半没反应过来，隔几秒再念一遍。
-  // 第一遍念完整句，之后只念短句。间隔不写死——第一句长，固定间隔会把它掐断，
-  // 所以等上一句 onend 再接着念；onend 在某些环境不触发，用字数估个兜底。
+  // 循环播报：第一遍讲完整句（原因 + 出路 + 要按的星星），之后只念短句。
+  // 间隔不写死——第一句长，固定间隔会把它掐断，所以等上一句 onend 再接着念；
+  // onend 在某些环境不触发，用字数估个兜底。
+  // 念满 fastTimes 遍以后进入长循环，每 repeatEvery 毫秒念一遍，直到 until 到点。
   let speakTimer = null;
   let speakGuard = null;
+  let speakRepeat = null;
 
-  function speakLoop(lines, maxTimes) {
+  function speakOnce(text, done) {
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
+      if (speakGuard) {
+        clearTimeout(speakGuard);
+        speakGuard = null;
+      }
+      done();
+    };
+
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'zh-CN';
+      u.rate = 0.92;
+      u.pitch = 1.12;
+      u.onend = finishOnce;
+      u.onerror = finishOnce;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+      speakGuard = setTimeout(finishOnce, Math.max(4000, text.length * 240));
+    } catch (_) {
+      finishOnce();
+    }
+  }
+
+  function speakLoop(lines, opts) {
     stopSpeakLoop();
+    const opt = opts || {};
+    const fastTimes = opt.fastTimes || 3;
+    const repeatEvery = opt.repeatEvery || REPEAT_EVERY_MS;
+    const until = opt.until || 0;
     let count = 0;
 
+    const expired = () => until > 0 && Date.now() > until;
+
     const next = () => {
-      if (count >= maxTimes) {
+      if (expired()) {
         stopSpeakLoop();
         return;
       }
       const text = count === 0 ? lines.first : lines.rest;
       count += 1;
 
-      let done = false;
-      const advance = () => {
-        if (done) return;
-        done = true;
-        if (speakGuard) {
-          clearTimeout(speakGuard);
-          speakGuard = null;
+      speakOnce(text, () => {
+        if (expired()) {
+          stopSpeakLoop();
+          return;
         }
-        if (count < maxTimes) {
-          speakTimer = setTimeout(next, count === 1 ? 1400 : 1800);
+        if (count < fastTimes) {
+          speakTimer = setTimeout(next, count === 1 ? 1500 : 2000);
+        } else {
+          speakRepeat = setTimeout(next, repeatEvery);
         }
-      };
-
-      try {
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'zh-CN';
-        u.rate = 0.92;
-        u.pitch = 1.12;
-        u.onend = advance;
-        u.onerror = advance;
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(u);
-        speakGuard = setTimeout(advance, Math.max(3200, text.length * 260));
-      } catch (_) {
-        advance();
-      }
+      });
     };
 
     next();
@@ -101,6 +126,10 @@
       clearTimeout(speakGuard);
       speakGuard = null;
     }
+    if (speakRepeat) {
+      clearTimeout(speakRepeat);
+      speakRepeat = null;
+    }
     try { window.speechSynthesis.cancel(); } catch (_) {}
   }
 
@@ -108,6 +137,102 @@
   function callName(st) {
     const n = st && typeof st.childName === 'string' ? st.childName.trim() : '';
     return n || '小朋友';
+  }
+
+  // ---- 文案 --------------------------------------------------------------
+  // 时间不同，说法不同：早上是"要准备出门"，傍晚是"吃完饭去洗澡"。
+  // 时间段的划分和句子都放在 shared/rules.js，和后台同一份。
+  function sceneMs(st) {
+    const m = Number(st && st.endSceneMinutes);
+    const min = Number.isFinite(m) && m > 0
+      ? Math.min(30, Math.max(1, Math.round(m)))
+      : DEFAULT_SCENE_MIN;
+    return min * 60000;
+  }
+
+  function blockReasonOf(st) {
+    if (!st) return 'quota';
+    if (st.blockReason === 'night' || st.nightBlocked === true) return 'night';
+    return 'quota';
+  }
+
+  function closeVoice(st) {
+    const name = callName(st);
+    if (RULES) return RULES.closeLines(new Date(), { name });
+    // rules 没加载（旧缓存）时的兜底：宁可话糙，也不能没有声音
+    return {
+      hint: '刷牙洗澡后可以继续看',
+      first: name + '，工作人员发现你看的时间已经太长了，现在开始关闭观看。刷牙洗澡后可以继续看。按一下这颗笑着的星星，自己关掉吧。',
+      rest: name + '，刷牙洗澡后可以继续看。按一下星星，自己关掉吧。',
+    };
+  }
+
+  function nightVoice(st) {
+    const name = callName(st);
+    if (RULES) return RULES.nightLines(new Date(), { name });
+    return {
+      hint: '去刷牙洗脸，早点睡觉吧',
+      first: name + '，现在已经很晚了，工作人员把动画片都收起来了，今天不能再看了。去刷牙洗脸上床，明天早上再看。',
+      rest: name + '，今天不能再看动画片了，去刷牙洗脸上床吧。',
+    };
+  }
+
+  function quotaVoice(st) {
+    const name = callName(st);
+    if (RULES) return RULES.quotaLines(new Date(), { name });
+    return {
+      hint: '明天再看吧',
+      first: name + '，今天的动画片已经看完了，不能再看了。今天先歇一歇，明天再看。',
+      rest: name + '，今天的已经看完了，明天再看吧。',
+    };
+  }
+
+  function goodbyeText(st) {
+    if (RULES) return RULES.goodbyeLine(new Date(), { name: callName(st) });
+    return callName(st) + '，拜拜，明天见。';
+  }
+
+  // 夜间拦截不是永久的：到了早上这段拦截自己退场，不用家长来点。
+  // 每 30 秒就地读一次 storage，不叫醒 service worker——这一夜可能要站很久。
+  function startNightWake() {
+    stopNightWake();
+    nightWakeTimer = setInterval(async () => {
+      const now = status;
+      if (!now) return;
+
+      let cfg = now;
+      try {
+        const raw = await chrome.storage.local.get(['settings', 'state']);
+        if (raw && raw.settings) cfg = { ...now, ...raw.settings };
+        if (raw && raw.state) {
+          cfg.nightBypass = !!raw.state.nightBypass && raw.state.nightBypass === raw.state.date;
+        }
+      } catch (_) {
+        // 读不到就按手里的旧状态算，宁可多站一会儿
+      }
+
+      // 家长已经放行 / 夜里被关掉了开关：收尾层自己退场
+      if (cfg.nightBypass || cfg.nightBlockEnabled === false) {
+        leaveNight();
+        return;
+      }
+      if (RULES ? RULES.inNightWindow(new Date(), cfg) : false) return;
+      leaveNight();
+    }, 30000);
+  }
+
+  function leaveNight() {
+    stopNightWake();
+    stopSpeakLoop();
+    emit('cg:night-over');
+    hide();
+  }
+
+  function stopNightWake() {
+    if (nightWakeTimer) {
+      clearInterval(nightWakeTimer);
+      nightWakeTimer = null;
+    }
   }
 
   // ---- 三个角色 ----------------------------------------------------------
@@ -273,52 +398,71 @@
 
   // ---- 展示 --------------------------------------------------------------
   function showEnd(st) {
+    // 深夜到点不该出现"按星星换奖励"的收尾——那是奖励还在看的行为
+    if (blockReasonOf(st) === 'night') {
+      showBlocked(st);
+      return;
+    }
     status = st;
     claimed = false;
+    stopNightWake();
     ensureRoot();
 
+    const lines = closeVoice(st);
+    const ms = sceneMs(st);
+
     q('.cg-title').textContent = '今天的动画片看完啦';
-    q('.cg-sub').textContent = '按一下星星，自己关掉';
-    q('.cg-hint').textContent = '按下就能得到一颗星星';
+    q('.cg-sub').textContent = '工作人员发现你看的时间已经太长了';
+    q('.cg-hint').textContent = '按一下星星自己关掉 · ' + lines.hint;
     q('.cg-btn').hidden = false;
     q('.cg-sand').hidden = true;
 
     requestAnimationFrame(() => root.classList.add('cg-in'));
 
+    // 第一遍完整，后两遍短句，之后每分钟一遍，一直陪到画面结束
     if (st.voiceEnabled !== false) {
-      const name = callName(st);
-      speakLoop({
-        first: name + '，今天的动画片看完啦。按一下这颗笑着的星星，自己关掉，就能得到一颗星星。',
-        rest: name + '，按一下星星，自己关掉吧。',
-      }, 3);
+      speakLoop(lines, { fastTimes: 3, repeatEvery: REPEAT_EVERY_MS, until: Date.now() + ms });
     }
 
     if (autoTimer) clearTimeout(autoTimer);
     autoTimer = setTimeout(() => {
       if (!claimed) finish();
-    }, AUTO_CLOSE_MS);
+    }, ms);
   }
 
   function showBlocked(st) {
     status = st;
     claimed = true; // 拦截态不给星星
+    stopNightWake();
     if (autoTimer) {
       clearTimeout(autoTimer);
       autoTimer = null;
     }
     ensureRoot();
 
-    q('.cg-title').textContent = '今天的动画片已经看完了';
-    q('.cg-sub').textContent = '明天再来吧';
-    q('.cg-hint').textContent = '';
+    const night = blockReasonOf(st) === 'night';
+    const lines = night ? nightVoice(st) : quotaVoice(st);
+
+    if (night) {
+      q('.cg-title').textContent = '动画片睡觉了';
+      q('.cg-sub').textContent = '现在已经很晚了，今天不能再看了';
+      q('.cg-hint').textContent = '去刷牙洗脸，上床睡觉吧 · 明天早上再看';
+    } else {
+      q('.cg-title').textContent = '今天的动画片已经看完了';
+      q('.cg-sub').textContent = '看的时间已经够长啦';
+      q('.cg-hint').textContent = '明天再看吧 · 今天先歇一歇';
+    }
     q('.cg-btn').hidden = true;
     q('.cg-sand').hidden = true;
 
     requestAnimationFrame(() => root.classList.add('cg-in'));
 
+    // 拦截层会一直罩着页面，语音只念一阵就停，别整晚唠叨
     if (st.voiceEnabled !== false) {
-      speak(callName(st) + '，今天的动画片已经看完了，明天再来吧。');
+      speakLoop(lines, { fastTimes: 2, repeatEvery: 90000, until: Date.now() + sceneMs(st) });
     }
+
+    if (night) startNightWake();
   }
 
   // 配额快用完时的片尾预告：只放一个小沙漏，不打断、不弹窗、不报时
@@ -367,6 +511,7 @@
     if (claimed) return;
     claimed = true;
     stopSpeakLoop();
+    stopNightWake();
     if (autoTimer) {
       clearTimeout(autoTimer);
       autoTimer = null;
@@ -388,7 +533,7 @@
     }
     if (root) root.classList.add('cg-black');
 
-    speak(callName(status) + '，拜拜，明天见');
+    speak(goodbyeText(status));
 
     // 挥手挥够 4 秒再淡出，留一点余味，不要瞬间变黑
     setTimeout(() => {
@@ -440,7 +585,8 @@
   async function doUnlock() {
     stopSpeakLoop();
     await send({ type: 'EXTEND' });
-    speak('好的，再看一会儿。');
+    // 深夜被放行时不要只说"再看一会儿"，家长的话要跟场景对上
+    speak(blockReasonOf(status) === 'night' ? '好的，今晚再看一会儿，看完要去睡觉。' : '好的，再看一会儿。');
     emit('cg:unblock');
     hide();
   }
@@ -505,6 +651,16 @@
   }
 
   function hide() {
+    // 家长中途解锁也会走这里：定时器、语音、夜间轮询必须一起收掉，
+    // 否则 5 分钟后那个 autoTimer 还会在空气里说一句"拜拜"
+    stopNightWake();
+    stopSpeakLoop();
+    if (autoTimer) {
+      clearTimeout(autoTimer);
+      autoTimer = null;
+    }
+    claimed = true;
+
     if (!root) return;
     root.classList.remove('cg-in');
     root.classList.remove('cg-black');

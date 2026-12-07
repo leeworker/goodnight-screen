@@ -1,6 +1,23 @@
 // 用 mock 的 chrome API 直接驱动 background.js，验证双配额状态机的真实行为
 const path = require('path');
 
+// 夜间拦截跟“现在几点”绑在一起，测试不把时钟钉住就只能在晚上跑。
+// 这里换掉全局 Date，只影响 background.js 内部的 new Date()。
+const RealDate = Date;
+let NOW = new RealDate('2026-12-07T22:00:00');
+class FakeDate extends RealDate {
+  constructor(...args) {
+    if (args.length === 0) super(NOW.getTime());
+    else super(...args);
+  }
+  static now() { return NOW.getTime(); }
+}
+globalThis.Date = FakeDate;
+
+function at(iso) {
+  NOW = new RealDate(iso);
+}
+
 let store = {};
 let listener = null;
 
@@ -133,6 +150,87 @@ async function setup(settings) {
   await call({ type: 'EPISODE_DONE' });
   await call({ type: 'EXTEND' });
   check('放宽后闸门打开', store.gate.blocked, false);
+
+  console.log('\nL. 夜间拦截默认开（23:00–06:00）');
+  at('2026-12-07T22:59:00');
+  await setup({ maxEpisodes: 2, maxMinutes: 10 });
+  st = await call({ type: 'GET_STATUS' });
+  check('22:59 不拦', st.nightBlocked, false);
+  check('blockReason 为空', st.blockReason, null);
+  check('blocked 为 false', st.blocked, false);
+  check('收尾默认 5 分钟', st.endSceneMinutes, 5);
+
+  at('2026-12-07T23:00:00');
+  st = await call({ type: 'GET_STATUS' });
+  check('23:00 开始拦', st.nightBlocked, true);
+  check('原因是 night', st.blockReason, 'night');
+  check('blocked 为 true', st.blocked, true);
+  check('配额其实还没用完', st.over, false);
+
+  console.log('\nM. 家长深夜长按解锁：今晚放行');
+  r = await call({ type: 'EXTEND' });
+  check('夜间放行', r.nightBlocked, false);
+  check('不再拦截', r.blocked, false);
+  check('放行标记落库', r.nightBypass, true);
+  st = await call({ type: 'GET_STATUS' });
+  check('重新读状态仍放行', st.nightBlocked, false);
+  await call({ type: 'RESET_TODAY' });
+  st = await call({ type: 'GET_STATUS' });
+  check('重置今天不撤销当晚放行', st.nightBlocked, false);
+  check('放行标记仍在', st.nightBypass, true);
+
+  console.log('\nN. 到了早上自动解除，计数日切');
+  at('2026-12-08T05:59:00');
+  st = await call({ type: 'GET_STATUS' });
+  check('05:59 还在拦', st.nightBlocked, true);
+  at('2026-12-08T06:00:00');
+  st = await call({ type: 'GET_STATUS' });
+  check('06:00 放行', st.nightBlocked, false);
+  check('跨天后计数归零', st.episodesWatched, 0);
+  check('放行标记随日切清掉', st.nightBypass, false);
+
+  console.log('\nO. 关掉夜间拦截 / 自定义时段');
+  at('2026-12-08T23:30:00');
+  await call({ type: 'UPDATE_SETTINGS', settings: { nightBlockEnabled: false } });
+  st = await call({ type: 'GET_STATUS' });
+  check('开关关掉就不拦', st.nightBlocked, false);
+
+  await call({ type: 'UPDATE_SETTINGS', settings: { nightBlockEnabled: true, nightStartHour: 22, nightEndHour: 7 } });
+  st = await call({ type: 'GET_STATUS' });
+  check('22 点开始拦', st.nightBlocked, true);
+  at('2026-12-08T21:59:00');
+  st = await call({ type: 'GET_STATUS' });
+  check('21:59 还没到', st.nightBlocked, false);
+
+  console.log('\nP. 时刻值乱填会被夹住');
+  at('2026-12-08T23:30:00');
+  await call({ type: 'UPDATE_SETTINGS', settings: { nightStartHour: 99, nightEndHour: -3 } });
+  st = await call({ type: 'GET_STATUS' });
+  check('开始夹到 23', st.nightStartHour, 23);
+  check('结束夹到 0', st.nightEndHour, 0);
+  check('23 到 0 仍是跨午夜窗口', st.nightBlocked, true);
+
+  console.log('\nQ. 闸门带夜间标记');
+  at('2026-12-08T23:10:00');
+  await call({ type: 'UPDATE_SETTINGS', settings: { nightStartHour: 23, nightEndHour: 6 } });
+  await call({ type: 'TICK', seconds: 5 });
+  check('闸门夜间为真', store.gate.night, true);
+  at('2026-12-09T10:00:00');
+  await call({ type: 'TICK', seconds: 5 });
+  check('白天闸门夜间为假', store.gate.night, false);
+  check('白天闸门放行', store.gate.blocked, false);
+
+  console.log('\nR. 收尾时长与“等这集播完”开关');
+  await call({ type: 'UPDATE_SETTINGS', settings: { endSceneMinutes: 99 } });
+  st = await call({ type: 'GET_STATUS' });
+  check('最多 30 分钟', st.endSceneMinutes, 30);
+  await call({ type: 'UPDATE_SETTINGS', settings: { endSceneMinutes: 0 } });
+  st = await call({ type: 'GET_STATUS' });
+  check('至少 1 分钟', st.endSceneMinutes, 1);
+  check('默认等这集播完', st.waitEpisodeEnd, true);
+  await call({ type: 'UPDATE_SETTINGS', settings: { waitEpisodeEnd: false } });
+  st = await call({ type: 'GET_STATUS' });
+  check('可以关掉', st.waitEpisodeEnd, false);
 
   console.log('\n---------------------------');
   console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');
